@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JAY'S JARVIS</title>
+<style>
+:root{--c:#00e5ff;--bg:#04121a;--p:#082433}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 50% 0,#0a3347,var(--bg));color:var(--c);font-family:system-ui,sans-serif;height:100vh;display:flex;flex-direction:column}
+h1{margin:0;padding:12px;text-align:center;letter-spacing:6px;font-size:18px;text-shadow:0 0 12px var(--c)}
+#log{flex:1;overflow:auto;padding:10px}
+.m{margin:6px 0;padding:8px 12px;border-radius:10px;background:var(--p);border:1px solid #0a4a60;max-width:92%;white-space:pre-wrap;word-break:break-word;color:#cff}
+.u{margin-left:auto;background:#06303f;border-color:var(--c)}
+a{color:#7ff}iframe{width:100%;aspect-ratio:16/9;border:0;border-radius:8px;margin-top:6px}
+#bar{display:flex;gap:6px;padding:8px;border-top:1px solid #0a4a60}
+input,button{background:var(--p);color:var(--c);border:1px solid var(--c);border-radius:8px;padding:10px;font-size:16px}
+#t{flex:1;min-width:0}button{cursor:pointer}#mic.on{background:var(--c);color:#000}
+#tools{display:flex;gap:6px;padding:0 8px 8px;flex-wrap:wrap}#tools button{font-size:12px;padding:6px 8px}
+</style></head><body>
+<h1>JAY'S JARVIS</h1>
+<div id="log"></div>
+<div id="tools">
+<button onclick="run('help')">Help</button>
+<button onclick="run('show memory')">Memory</button>
+<button onclick="exportMem()">Export jays_data.json</button>
+<button onclick="run('connect gmail')">Gmail</button>
+<button onclick="run('inbox')">Inbox</button>
+</div>
+<div id="bar"><button id="mic">🎤</button><input id="t" placeholder="Talk or type to JARVIS…" autocomplete="off"><button id="go">Send</button></div>
+<script>
+const $=s=>document.querySelector(s),log=$('#log');
+let mem={profile:{},notes:[],tasks:[],ideas:[],gmailClientId:''};
+try{Object.assign(mem,JSON.parse(localStorage.getItem('jarvis')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('jarvis',JSON.stringify(mem))}catch(e){}};
+// Load existing jays_data.json (keeps the Blockchain idea) and merge
+fetch('jays_data.json').then(r=>r.ok?r.json():null).then(d=>{if(!d)return;
+ for(const k in d){if(Array.isArray(d[k])){mem[k]=[...new Set([...(mem[k]||[]),...d[k]].map(x=>JSON.stringify(x)))].map(x=>JSON.parse(x))}
+ else if(typeof d[k]==='object'&&d[k])mem[k]=Object.assign({},d[k],mem[k]||{});else if(mem[k]==null||mem[k]==='')mem[k]=d[k]}
+ save();say('Memory loaded from jays_data.json.')}).catch(()=>{});
+function add(h,u){const d=document.createElement('div');d.className='m'+(u?' u':'');d.innerHTML=h;log.appendChild(d);log.scrollTop=log.scrollHeight;return d}
+const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+function say(t,html){add(html||esc(t));try{speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(t.replace(/<[^>]+>/g,'').slice(0,200)))}catch(e){}}
+const sites={youtube:'https://youtube.com',google:'https://google.com',maps:'https://maps.google.com',gmail:'https://mail.google.com',whatsapp:'https://web.whatsapp.com',instagram:'https://instagram.com',facebook:'https://facebook.com',twitter:'https://x.com',x:'https://x.com',github:'https://github.com',spotify:'https://open.spotify.com',netflix:'https://netflix.com',amazon:'https://amazon.com',chatgpt:'https://chatgpt.com',drive:'https://drive.google.com',calendar:'https://calendar.google.com'};
+const ok=m=>confirm('JARVIS: '+m);
+function open_(u){window.open(u,'_blank')}
+function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:type||'text/plain'}));a.download=name;a.click()}
+function exportMem(){download('jays_data.json',JSON.stringify(mem,null,2),'application/json');say('Exported. Upload this file to GitHub to replace jays_data.json.')}
+function ytId(s){let m=s.match(/[?&]list=([\w-]+)/);if(m)return['list',m[1]];m=s.match(/(?:v=|youtu\.be\/)([\w-]{11})/);if(m)return['v',m[1]];return null}
+// Gmail
+let tok=null;
+function connectGmail(){
+ if(!mem.gmailClientId){const id=prompt('Paste your Google OAuth Client ID (Google Cloud Console → Credentials, add this site as an authorized origin):');if(!id)return;mem.gmailClientId=id.trim();save()}
+ if(!window.google){const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.onload=connectGmail;document.head.appendChild(s);return say('Loading Google sign-in…')}
+ google.accounts.oauth2.initTokenClient({client_id:mem.gmailClientId,scope:'https://www.googleapis.com/auth/gmail.readonly',callback:r=>{if(r.access_token){tok=r.access_token;say('Gmail connected.')}else say('Gmail sign-in failed.')}}).requestAccessToken();
+}
+async function inbox(){
+ if(!tok)return say('Say "connect gmail" first.');
+ try{const h={Authorization:'Bearer '+tok};const l=await(await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=5&labelIds=INBOX',{headers:h})).json();
+ let out=[];for(const m of l.messages||[]){const d=await(await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/'+m.id+'?format=metadata&metadataHeaders=From&metadataHeaders=Subject',{headers:h})).json();
+ const g=n=>(d.payload.headers.find(x=>x.name===n)||{}).value||'';out.push('• '+g('Subject')+' — '+g('From'))}
+ say('Latest emails:\n'+(out.join('\n')||'none'))}catch(e){say('Could not read Gmail. Try reconnecting.')}
+}
+const HELP=`Try:
+• open youtube / open whatsapp
+• play <song or video> / play playlist <link>
+• search <anything>
+• create file notes.txt with <content>
+• note <text> · task <text> · show tasks
+• remind me in 5 minutes to <thing>
+• remember my name is <X> · what is my name
+• call <number> · email <to> subject <s> body <b>
+• connect gmail · inbox · show memory`;
+function run(raw){
+ const q=raw.trim();if(!q)return;const l=q.toLowerCase();let m;
+ if(l==='help')return say('Commands',esc(HELP));
+ if(l==='show memory')return say('Memory',esc(JSON.stringify(mem,null,1)));
+ if(l==='connect gmail')return connectGmail();
+ if(l==='inbox'||l==='check email')return inbox();
+ if(m=l.match(/^(?:remember )?my (\w+) is (.+)/)){mem.profile[m[1]]=q.replace(/^.*? is /i,'');save();return say('Got it. Your '+m[1]+' is '+mem.profile[m[1]]+'.')}
+ if(m=l.match(/^(?:what(?:'s| is) )?my (\w+)\??$/)){return say(mem.profile[m[1]]?'Your '+m[1]+' is '+mem.profile[m[1]]+'.':"I don't know your "+m[1]+' yet.')}
+ if(m=l.match(/^who am i/)){return say(Object.keys(mem.profile).length?JSON.stringify(mem.profile):"Tell me: 'my name is …'")}
+ if(m=q.match(/^remind me in (\d+)\s*(second|minute|hour)s?\s*(?:to )?(.*)/i)){const ms=m[1]*{second:1e3,minute:6e4,hour:36e5}[m[2].toLowerCase()];
+  try{Notification.requestPermission()}catch(e){}
+  setTimeout(()=>{say('Reminder: '+m[3]);try{new Notification('JARVIS',{body:m[3]})}catch(e){}},ms);return say('Reminder set for '+m[1]+' '+m[2]+'(s). Keep this tab open.')}
+ if(m=q.match(/^(?:note|remember that)\s+(.+)/i)){mem.notes.push(m[1]);save();return say('Noted.')}
+ if(m=q.match(/^(?:task|add task)\s+(.+)/i)){mem.tasks.push(m[1]);save();return say('Task added.')}
+ if(/^show (tasks|notes)/.test(l)){const k=l.includes('task')?'tasks':'notes';return say(mem[k].map((x,i)=>(i+1)+'. '+x).join('\n')||'Nothing yet.')}
+ if(m=q.match(/^create (?:a )?(?:file|note)\s+([\w.\- ]+?)(?:\s+(?:with|containing)\s+([\s\S]*))?$/i)){let n=m[1].trim();if(!/\.\w+$/.test(n))n+='.txt';download(n,m[2]||'');return say('Created '+n+' and started the download.')}
+ if(m=q.match(/^call\s+([+\d\s\-()]+)/i)){const n=m[1].replace(/[^\d+]/g,'');return ok('Call '+n+'?')?(say('Calling '+n+'…'),location.href='tel:'+n):say('Cancelled.')}
+ if(m=q.match(/^email\s+(\S+)(?:\s+subject\s+(.*?))?(?:\s+body\s+([\s\S]*))?$/i)){
+  const u='https://mail.google.com/mail/?view=cm&to='+encodeURIComponent(m[1])+'&su='+encodeURIComponent(m[2]||'')+'&body='+encodeURIComponent(m[3]||'');
+  return ok('Open a Gmail draft to '+m[1]+'? You press Send yourself.')?(open_(u),say('Draft opened.')):say('Cancelled.')}
+ if(m=q.match(/^(?:play|watch)\s+(?:playlist\s+)?(.+)/i)){const id=ytId(m[1]);
+  if(id){const src=id[0]==='list'?'https://www.youtube.com/embed/videoseries?list='+id[1]:'https://www.youtube.com/embed/'+id[1];return say('Playing.',`Playing<br><iframe allowfullscreen allow="autoplay;encrypted-media" src="${src}"></iframe>`)}
+  open_('https://www.youtube.com/results?search_query='+encodeURIComponent(m[1]));return say('Searching YouTube for '+m[1]+'. Pick a video, or paste a playlist link to play it here.')}
+ if(m=q.match(/^(?:search|google|look up|find)\s+(?:for\s+)?(.+)/i)){const s=encodeURIComponent(m[1]);
+  return say('Results for '+m[1],`Results for <b>${esc(m[1])}</b>:<br>🔎 <a target="_blank" href="https://www.google.com/search?q=${s}">Google</a><br>🦆 <a target="_blank" href="https://duckduckgo.com/?q=${s}">DuckDuckGo</a><br>📖 <a target="_blank" href="https://en.wikipedia.org/w/index.php?search=${s}">Wikipedia</a><br>🖼 <a target="_blank" href="https://www.google.com/search?tbm=isch&q=${s}">Images</a>`)}
+ if(m=l.match(/^(?:open|launch|go to)\s+(.+)/)){const k=m[1].replace(/\.com$/,'').trim();
+  let u=sites[k]||(/^[\w-]+(\.[\w-]+)+/.test(k)?'https://'+k:null);
+  if(!u)return say("I don't know "+k+'. Try a website like "open example.com".');
+  if(k==='whatsapp')return say('Opening WhatsApp Web.'),open_(u);
+  return say('Opening '+k+'.'),open_(u)}
+ if(/\b(time|date)\b/.test(l))return say(new Date().toLocaleString());
+ if(/^(hi|hello|hey)\b/.test(l))return say('Hello'+(mem.profile.name?', '+mem.profile.name:'')+'. How can I help?');
+ if(/blockchain/.test(l)){const b=JSON.stringify(mem).match(/[^"]*blockchain[^"]*/i);return say(b?b[0]:'No blockchain note found yet.')}
+ say("I'll search that for you.",`I don't have a command for that. <a target="_blank" href="https://www.google.com/search?q=${encodeURIComponent(q)}">Search Google</a> or say "help".`);
+}
+function send(){const v=$('#t').value;$('#t').value='';if(!v.trim())return;add(esc(v),1);run(v)}
+$('#go').onclick=send;$('#t').onkeydown=e=>{if(e.key==='Enter')send()};
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+$('#mic').onclick=()=>{if(!SR)return say('Voice input is not supported in this browser.');const r=new SR();r.lang='en-US';$('#mic').classList.add('on');
+ r.onresult=e=>{const t=e.results[0][0].transcript;add(esc(t),1);run(t)};r.onend=()=>$('#mic').classList.remove('on');r.onerror=()=>$('#mic').classList.remove('on');r.start()};
+say('JARVIS online. Say "help" for commands.');
+</script></body></html>
